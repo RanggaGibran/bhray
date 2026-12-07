@@ -1,0 +1,8 @@
+.DS_Store
+*.o
+*.ppm
+*.dSYM/
+bhray
+test_physics
+test_physics_san
+build/
