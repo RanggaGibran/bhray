@@ -4,7 +4,19 @@ Black hole raytracer written in C11. Integrates null geodesics in Schwarzschild 
 
 ![360 degree orbital flyaround](screenshots/blackhole_orbit.gif)
 
+*`make gif` (`720x405`, 60 frames, `--dist 36 --fov 46`, `--azim` 0°–360°, `--tilt` 80° ± 5°) — full 360° camera orbit showing background stars and the galactic dust band stretching around the shadow.*
+
+## Renders
+
+### Default view (`26M`, `82°` tilt)
+
+`./bhray -w 1280 -h 720 -s 4 -o blackhole.ppm` — grazing view `8°` above the disk plane, showing the circular photon-ring shadow, primary and secondary lensed disk arches, and left/right relativistic Doppler beaming.
+
 ![Black hole render at 26M, 82 deg tilt](screenshots/blackhole_main.png)
+
+### Angled close-up (`22M`, `70°` tilt)
+
+`./bhray -w 1280 -h 720 -s 4 --tilt 70 --dist 22 -o angled.ppm` — closer `20°` elevated perspective highlighting the inner ISCO boundary (`6M`), sheared spiral disk structure, and secondary photon ring.
 
 ![Angled close-up render at 22M, 70 deg tilt](screenshots/blackhole_angled.png)
 
