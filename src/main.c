@@ -20,13 +20,14 @@ static void print_usage(const char *prog) {
         "  -o <path>          Output P6 PPM file path (default: %s)\n"
         "  --dist <M>         Camera radial distance in M (default: %.1f)\n"
         "  --tilt <deg>       Polar inclination in degrees (default: %.1f)\n"
+        "  --azim <deg>       Orbital azimuth angle in degrees (default: %.1f)\n"
         "  --fov <deg>        Vertical field of view in degrees (default: %.1f)\n"
         "  --threads <n>      POSIX worker threads (default: %d)\n"
         "  --exposure <val>   ACES filmic exposure scale (default: %.2f)\n"
         "  --preview          Print 24-bit ANSI half-block preview to stdout\n"
         "  --help             Show this help message and exit\n",
         prog, def.width, def.height, def.samples, def.out_path,
-        def.dist, def.tilt_deg, def.fov_deg, def.threads, def.exposure
+        def.dist, def.tilt_deg, def.azim_deg, def.fov_deg, def.threads, def.exposure
     );
 }
 
@@ -80,6 +81,7 @@ static int parse_args(int argc, char **argv, RenderConfig *cfg, int *out_set, in
     struct { const char *flag; double *dst; } dbl_opts[] = {
         {"--dist", &cfg->dist},
         {"--tilt", &cfg->tilt_deg},
+        {"--azim", &cfg->azim_deg},
         {"--fov", &cfg->fov_deg},
         {"--exposure", &cfg->exposure},
     };

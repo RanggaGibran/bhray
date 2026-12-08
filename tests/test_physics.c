@@ -447,6 +447,9 @@ static void test_render_config_validation(void) {
     char err[128];
     memset(err, 0, sizeof(err));
     assert(render_validate_config(&def, err, sizeof(err)) == 0);
+    assert(fabs(def.dist - 26.0) < 1e-12);
+    assert(fabs(def.fov_deg - 45.0) < 1e-12);
+    assert(fabs(def.azim_deg - 0.0) < 1e-12);
 
     RenderConfig bad = def;
     bad.dist = 2.0;
@@ -482,6 +485,14 @@ static void test_render_config_validation(void) {
 
     bad = def;
     bad.exposure = 0.0;
+    assert_invalid_config(&bad);
+
+    bad = def;
+    bad.azim_deg = NAN;
+    assert_invalid_config(&bad);
+
+    bad = def;
+    bad.azim_deg = INFINITY;
     assert_invalid_config(&bad);
 
     assert_invalid_config(NULL);
@@ -535,6 +546,27 @@ static void test_render_thread_determinism(void) {
     free(tbuf6);
 }
 
+static void assert_shadow_and_asymmetry(const Vec3 *buf, int width, int height) {
+    double sum_left = 0.0;
+    double sum_right = 0.0;
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            Vec3 c = buf[(size_t)y * (size_t)width + (size_t)x];
+            assert_vec3_finite_nonneg(c);
+            double lum = rgb_luminance(c);
+            if (x < width / 2) {
+                sum_left += lum;
+            } else {
+                sum_right += lum;
+            }
+        }
+    }
+
+    Vec3 center = buf[(size_t)(height / 2) * (size_t)width + (size_t)(width / 2)];
+    assert(rgb_luminance(center) < 1e-4);
+    assert(sum_left > 1.2 * sum_right);
+}
+
 static void test_render_shadow_and_asymmetry(void) {
     RenderConfig cfg = render_default_config();
     cfg.width = 64;
@@ -548,27 +580,92 @@ static void test_render_shadow_and_asymmetry(void) {
     Vec3 *buf = calloc(count, sizeof(Vec3));
     assert(buf != NULL);
     assert(render_scene(&cfg, buf) == 0);
+    assert_shadow_and_asymmetry(buf, cfg.width, cfg.height);
+    free(buf);
+}
 
-    double sum_left = 0.0;
-    double sum_right = 0.0;
-    for (int y = 0; y < cfg.height; y++) {
-        for (int x = 0; x < cfg.width; x++) {
-            Vec3 c = buf[(size_t)y * (size_t)cfg.width + (size_t)x];
-            assert_vec3_finite_nonneg(c);
-            double lum = rgb_luminance(c);
-            if (x < cfg.width / 2) {
-                sum_left += lum;
-            } else {
-                sum_right += lum;
-            }
-        }
+static void test_render_azim_orbit(void) {
+    RenderConfig cfg0 = render_default_config();
+    cfg0.width = 48;
+    cfg0.height = 27;
+    cfg0.samples = 1;
+    cfg0.threads = 4;
+    cfg0.dist = 36.0;
+    cfg0.fov_deg = 46.0;
+    cfg0.azim_deg = 0.0;
+
+    RenderConfig cfg360 = cfg0;
+    cfg360.azim_deg = 360.0;
+
+    RenderConfig cfg90 = cfg0;
+    cfg90.azim_deg = 90.0;
+
+    size_t count = (size_t)cfg0.width * (size_t)cfg0.height;
+    Vec3 *buf0 = calloc(count, sizeof(Vec3));
+    Vec3 *buf360 = calloc(count, sizeof(Vec3));
+    Vec3 *buf90 = calloc(count, sizeof(Vec3));
+    assert(buf0 != NULL && buf360 != NULL && buf90 != NULL);
+
+    assert(render_scene(&cfg0, buf0) == 0);
+    assert(render_scene(&cfg360, buf360) == 0);
+    assert(render_scene(&cfg90, buf90) == 0);
+
+    double max_wrap_diff = 0.0;
+    double max_rot_diff = 0.0;
+    for (size_t i = 0; i < count; i++) {
+        double dx = fabs(buf0[i].x - buf360[i].x);
+        double dy = fabs(buf0[i].y - buf360[i].y);
+        double dz = fabs(buf0[i].z - buf360[i].z);
+        double dwrap = fmax(dx, fmax(dy, dz));
+        if (dwrap > max_wrap_diff) max_wrap_diff = dwrap;
+
+        double rx = fabs(buf0[i].x - buf90[i].x);
+        double ry = fabs(buf0[i].y - buf90[i].y);
+        double rz = fabs(buf0[i].z - buf90[i].z);
+        double drot = fmax(rx, fmax(ry, rz));
+        if (drot > max_rot_diff) max_rot_diff = drot;
     }
 
-    Vec3 center = buf[(size_t)18 * (size_t)cfg.width + (size_t)32];
-    assert(rgb_luminance(center) < 1e-4);
-    assert(sum_left > 1.2 * sum_right);
+    assert(max_wrap_diff < 1e-12);
+    assert(max_rot_diff > 1e-2);
+    assert_shadow_and_asymmetry(buf90, cfg90.width, cfg90.height);
 
-    free(buf);
+    /* Pole cameras (0 and 180 deg) with nonzero azimuth must produce valid, non-black images. */
+    double pole_tilts[2] = {0.0, 180.0};
+    for (int p = 0; p < 2; p++) {
+        RenderConfig pole = cfg0;
+        pole.tilt_deg = pole_tilts[p];
+        pole.azim_deg = 45.0;
+        assert(render_scene(&pole, buf0) == 0);
+        double max_lum = 0.0;
+        for (size_t i = 0; i < count; i++) {
+            assert_vec3_finite_nonneg(buf0[i]);
+            double lum = rgb_luminance(buf0[i]);
+            if (lum > max_lum) max_lum = lum;
+        }
+        Vec3 center = buf0[(size_t)(pole.height / 2) * (size_t)pole.width + (size_t)(pole.width / 2)];
+        assert(rgb_luminance(center) < 1e-4);
+        assert(max_lum > 1e-2);
+    }
+
+    /* Confirm pole azimuth rotates the view rather than snapping to a fixed up vector. */
+    RenderConfig pole0 = cfg0;
+    pole0.tilt_deg = 0.0;
+    pole0.azim_deg = 0.0;
+    assert(render_scene(&pole0, buf360) == 0);
+    RenderConfig pole45 = pole0;
+    pole45.azim_deg = 45.0;
+    assert(render_scene(&pole45, buf0) == 0);
+    double max_pole_rot = 0.0;
+    for (size_t i = 0; i < count; i++) {
+        double d = fabs(buf360[i].x - buf0[i].x);
+        if (d > max_pole_rot) max_pole_rot = d;
+    }
+    assert(max_pole_rot > 1e-2);
+
+    free(buf0);
+    free(buf360);
+    free(buf90);
 }
 
 int main(void) {
@@ -587,6 +684,7 @@ int main(void) {
     test_render_config_validation();
     test_render_thread_determinism();
     test_render_shadow_and_asymmetry();
+    test_render_azim_orbit();
     printf("All physics tests passed.\n");
     return 0;
 }

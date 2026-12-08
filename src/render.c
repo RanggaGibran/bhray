@@ -42,6 +42,7 @@ RenderConfig render_default_config(void) {
     cfg.preview = 0;
     cfg.dist = 26.0;
     cfg.tilt_deg = 82.0;
+    cfg.azim_deg = 0.0;
     cfg.fov_deg = 45.0;
     cfg.exposure = 1.0;
     cfg.out_path = "blackhole.ppm";
@@ -77,6 +78,10 @@ int render_validate_config(const RenderConfig *cfg, char *err_buf, size_t err_ca
         set_error(err_buf, err_cap, "tilt angle must be finite");
         return -1;
     }
+    if (!isfinite(cfg->azim_deg)) {
+        set_error(err_buf, err_cap, "azimuth angle must be finite");
+        return -1;
+    }
     if (!isfinite(cfg->fov_deg) || cfg->fov_deg <= 0.0 || cfg->fov_deg >= 179.0) {
         set_error(err_buf, err_cap, "fov must be finite and in (0, 179) degrees");
         return -1;
@@ -91,13 +96,17 @@ int render_validate_config(const RenderConfig *cfg, char *err_buf, size_t err_ca
 static CameraFrame build_camera_frame(const RenderConfig *cfg) {
     CameraFrame cam;
     double tilt_rad = cfg->tilt_deg * (BH_PI / 180.0);
-    cam.r0 = v3(0.0, cfg->dist * cos(tilt_rad), cfg->dist * sin(tilt_rad));
+    double azim_rad = cfg->azim_deg * (BH_PI / 180.0);
+    double sin_tilt = sin(tilt_rad);
+    cam.r0 = v3(cfg->dist * sin_tilt * sin(azim_rad),
+                cfg->dist * cos(tilt_rad),
+                cfg->dist * sin_tilt * cos(azim_rad));
     cam.forward = v3_norm(v3_scale(cam.r0, -1.0));
 
     Vec3 up_ref = v3(0.0, 1.0, 0.0);
-    /* Fall back away from +Y when looking straight down or up the polar axis. */
+    /* Fall back away from +Y at the poles while preserving azimuth orientation. */
     if (v3_len(v3_cross(cam.forward, up_ref)) < 1e-6) {
-        up_ref = v3(0.0, 0.0, -1.0);
+        up_ref = v3(-sin(azim_rad), 0.0, -cos(azim_rad));
     }
     cam.right = v3_norm(v3_cross(cam.forward, up_ref));
     cam.up = v3_norm(v3_cross(cam.right, cam.forward));

@@ -12,6 +12,7 @@ typedef struct {
     int preview;
     double dist;
     double tilt_deg;
+    double azim_deg;
     double fov_deg;
     double exposure;
     const char *out_path;
